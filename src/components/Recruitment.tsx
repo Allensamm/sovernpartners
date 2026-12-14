@@ -3,6 +3,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import "./recruitment.css";
+import {
+  acceptedExtensions,
+  maxUploadBytes,
+} from "@/lib/recruitment/attachment-types.mjs";
 
 type Job = {
   id: number;
@@ -25,6 +29,7 @@ type Application = {
   requirements: string;
   instructions: string;
   cv_name: string | null;
+  attachments: { id: number; filename: string }[];
   submission: string;
   created: string;
 };
@@ -301,9 +306,12 @@ function Admin({
               <p>Applied {a.created} UTC</p>
               <h3>Candidate submission</h3>
               <p className="rec-pre">
-                {a.submission || (!a.cv_name && "Awaiting submission.")}
+                {a.submission ||
+                  (!a.cv_name &&
+                    !a.attachments.length &&
+                    "Awaiting submission.")}
               </p>
-              <CVLink application={a} />
+              <AttachmentLinks application={a} />
               <Form
                 button="Update application"
                 save={(v) => mutate({ ...v, id: a.id, action: "review" })}
@@ -389,14 +397,25 @@ function Admin({
     </>
   );
 }
-function CVLink({ application }: { application: Application }) {
-  return application.cv_name ? (
-    <p>
-      <a href={"/api/recruitment?view=cv&id=" + application.id}>
-        Download CV · {application.cv_name}
-      </a>
-    </p>
-  ) : null;
+function AttachmentLinks({ application }: { application: Application }) {
+  return (
+    <>
+      {application.cv_name && (
+        <p>
+          <a href={"/api/recruitment?view=cv&id=" + application.id}>
+            Download CV · {application.cv_name}
+          </a>
+        </p>
+      )}
+      {application.attachments.map((file) => (
+        <p key={file.id}>
+          <a href={"/api/recruitment?view=attachment&id=" + file.id}>
+            Download {file.filename}
+          </a>
+        </p>
+      ))}
+    </>
+  );
 }
 function Dashboard({
   data,
@@ -444,22 +463,37 @@ function Dashboard({
             <p>No materials requested yet.</p>
           )}
           {a.instructions && <p className="rec-pre">{a.instructions}</p>}
-          <CVLink application={a} />
+          <AttachmentLinks application={a} />
           <Form
             button="Save submission"
             save={async (v, form) => {
-              const cv = form.get("cv");
-              if (cv instanceof File && cv.name) {
-                if (cv.size > 4 * 1024 * 1024)
-                  throw Error("Use a PDF of 4 MB or less.");
+              const files = form
+                .getAll("attachments")
+                .filter((f): f is File => f instanceof File && !!f.name);
+              if (files.length) {
+                if (files.reduce((sum, f) => sum + f.size, 0) > maxUploadBytes)
+                  throw Error(
+                    "Choose up to 4 MB of files per submission. You can add more files after saving.",
+                  );
                 await request("dashboard", form, undefined, a.id);
                 await refresh();
               } else await mutate({ ...v, action: "submit", id: a.id });
             }}
           >
             <label>
-              {a.cv_name ? "Replace CV" : "Upload CV"} (PDF, up to 4 MB)
-              <input name="cv" type="file" accept="application/pdf,.pdf" />
+              Upload files
+              <input
+                name="attachments"
+                type="file"
+                multiple
+                accept={acceptedExtensions}
+                aria-describedby={"file-help-" + a.id}
+              />
+              <small id={"file-help-" + a.id}>
+                PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), TXT, CSV,
+                JPG, PNG, GIF or WebP. Select up to 4 MB at a time. You can add
+                more files after saving.
+              </small>
             </label>
             <Field
               label="Your response or document links"

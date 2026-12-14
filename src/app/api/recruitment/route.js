@@ -8,6 +8,9 @@ import {
 } from "@/lib/recruitment/storage.mjs";
 import { parseListings } from "@/lib/recruitment/listings.mjs";
 
+import { readAttachment } from "@/lib/recruitment/attachments.mjs";
+import { maxUploadBytes } from "@/lib/recruitment/attachment-types.mjs";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const reply = (data, status = 200) =>
@@ -32,29 +35,35 @@ async function account(req, sql) {
 }
 const applications = (
   sql,
-) => sql`select a.*, j.title,j.company,j.requirements,j.stages,u.email, cv.filename as cv_name from recruitment.applications a
+) => sql`select a.*, j.title,j.company,j.requirements,j.stages,u.email, cv.filename as cv_name,
+  coalesce((select json_agg(json_build_object('id',f.id,'filename',f.filename) order by f.id)
+    from recruitment.attachments f where f.application_id=a.id),'[]'::json) as attachments from recruitment.applications a
   join recruitment.jobs j on j.id=a.job_id join recruitment.users u on u.id=a.user_id left join recruitment.application_cvs cv on cv.application_id=a.id`;
 async function get(req) {
   const sql = await database();
   const user = await account(req, sql);
   const view = req.nextUrl.searchParams.get("view");
-  if (view === "cv") {
+  if (view === "cv" || view === "attachment") {
     if (!user) return fail("Please sign in.", 401);
     const id = applicationId(req);
     if (!id) return fail("CV unavailable.", 404);
-    const [cv] =
-      await sql`select cv.filename,cv.content from recruitment.application_cvs cv
+    const [file] =
+      view === "attachment"
+        ? await sql`select f.filename,f.media_type,f.content from recruitment.attachments f
+        join recruitment.applications a on a.id=f.application_id
+        where f.id=${id} and (a.user_id=${user.id} or ${Boolean(user.admin)})`
+        : await sql`select cv.filename,cv.content,'application/pdf' as media_type from recruitment.application_cvs cv
       join recruitment.applications a on a.id=cv.application_id
       where a.id=${id} and (a.user_id=${user.id} or ${Boolean(user.admin)})`;
-    if (!cv) return fail("CV unavailable.", 404);
-    return new Response(new Uint8Array(cv.content), {
+    if (!file) return fail("File unavailable.", 404);
+    return new Response(new Uint8Array(file.content), {
       headers: {
-        "Content-Type": "application/pdf",
+        "Content-Type": file.media_type,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Disposition":
           "attachment; filename*=UTF-8''" +
-          encodeURIComponent(cv.filename).replace(/'/g, "%27"),
+          encodeURIComponent(file.filename).replace(/'/g, "%27"),
       },
     });
   }
@@ -99,46 +108,55 @@ function applicationId(req) {
   const id = Number(req.nextUrl.searchParams.get("id"));
   return Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
 }
-async function submitCV(req) {
+async function submitFiles(req) {
   const sql = await database();
   const user = await account(req, sql);
   if (!user) return fail("Please sign in.", 401);
   const id = applicationId(req);
   if (!id) return fail("Application unavailable.", 404);
-  const maxBytes = 4 * 1024 * 1024;
-  if (Number(req.headers.get("content-length")) > maxBytes + 255000)
-    return fail("Use a PDF of 4 MB or less.", 413);
+  if (Number(req.headers.get("content-length")) > maxUploadBytes + 255000)
+    return fail("Choose up to 4 MB of files per submission.", 413);
   let form;
   try {
     form = await req.formData();
   } catch {
-    return fail("Please select a PDF and try again.");
+    return fail("Please select your files again.");
   }
-  const file = form.get("cv"),
-    submission = form.get("submission");
-  if (
-    !(file instanceof File) ||
-    !file.size ||
-    !file.name.toLowerCase().endsWith(".pdf")
-  )
-    return fail("Select a PDF file.");
-  if (file.size > maxBytes) return fail("Use a PDF of 4 MB or less.", 413);
+  // Support clients with the earlier single-CV form during rollout.
+  const legacy = form.has("cv") && !form.has("attachments");
+  const files = form.getAll(legacy ? "cv" : "attachments");
+  const submission = form.get("submission");
   if (typeof submission !== "string" || submission.length > 250000)
     return fail("Please submit a shorter response.");
-  const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-")
-    return fail("Select a valid PDF file.");
-  const name = file.name
-    .split(/[\\/]/)
-    .pop()
-    .replace(/[^\p{L}\p{N} ._()-]/gu, "_")
-    .slice(0, 180);
+  if (
+    !files.length ||
+    files.some((file) => !(file instanceof File) || !file.size)
+  )
+    return fail("Select a non-empty file.");
+  if (files.reduce((total, file) => total + file.size, 0) > maxUploadBytes)
+    return fail("Choose up to 4 MB of files per submission.", 413);
+  const attachments = [];
+  for (const file of files) {
+    const attachment = await readAttachment(file);
+    if (!attachment || (legacy && attachment.media_type !== "application/pdf"))
+      return fail("Unsupported file format: " + file.name);
+    attachments.push(attachment);
+  }
   const saved = await sql.begin(async (tx) => {
     const owned =
       await tx`update recruitment.applications set submission=${submission.trim()} where id=${id} and user_id=${user.id}`;
     if (!owned.count) return false;
-    await tx`insert into recruitment.application_cvs(application_id,filename,content) values(${id},${name},${bytes})
-      on conflict(application_id) do update set filename=excluded.filename,content=excluded.content`;
+    if (legacy) {
+      const file = attachments[0];
+      await tx`insert into recruitment.application_cvs(application_id,filename,content) values(${id},${file.filename},${file.content})
+        on conflict(application_id) do update set filename=excluded.filename,content=excluded.content`;
+    } else {
+      for (const file of attachments) {
+        await tx`insert into recruitment.attachments(application_id,filename,media_type,checksum,content)
+          values(${id},${file.filename},${file.media_type},${file.checksum},${file.content})
+          on conflict(application_id,filename,checksum) do nothing`;
+      }
+    }
     return true;
   });
   return saved ? reply({ ok: true }) : fail("Application unavailable.", 404);
@@ -152,7 +170,7 @@ async function post(req) {
   )
     return fail("Please reload the page and try again.", 403);
   if (req.headers.get("content-type")?.startsWith("multipart/form-data"))
-    return submitCV(req);
+    return submitFiles(req);
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return fail("Expected JSON.");
   const raw = await req.text();

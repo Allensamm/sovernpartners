@@ -40,7 +40,7 @@ async function initialize(sql) {
   if (existing.migrations) {
     const rows = await sql`select id from recruitment.migrations`;
     if (
-      rows.some((r) => r.id === 3) &&
+      rows.some((r) => r.id === 4) &&
       (!bootstrap || rows.some((r) => r.id === 2))
     )
       return;
@@ -69,6 +69,17 @@ async function initialize(sql) {
         application_id integer primary key references recruitment.applications on delete cascade,
         filename text not null,
         content bytea not null check (octet_length(content) between 1 and 4194304)
+      )`;
+    }
+    const attachmentsMigration =
+      await tx`insert into recruitment.migrations values(4) on conflict do nothing returning id`;
+    if (attachmentsMigration.length) {
+      await tx`create table recruitment.attachments (
+        id integer generated always as identity primary key,
+        application_id integer not null references recruitment.applications on delete cascade,
+        filename text not null, media_type text not null, checksum text not null,
+        content bytea not null check (octet_length(content) between 1 and 4194304),
+        unique(application_id,filename,checksum)
       )`;
     }
     if (bootstrap) {
