@@ -16,10 +16,10 @@ export default function Privacy() {
       sections={[
         {
           title: "Information you choose to share",
-          body: "The contact and candidate forms ask for your name, email address, professional context and message. Enter only the information you are comfortable including in an email. A CV can be attached separately in your email app; this website does not offer a CV upload or candidate account.",
+          body: "The contact and candidate forms ask for your name, email address, professional context and message. Enter only the information you are comfortable including in an email. You can attach a CV separately in your email app.",
         },
         {
-          title: "How the forms work",
+          title: "How email enquiry forms work",
           body: "Selecting ‘Prepare my email’ creates a mailto link and opens a draft in your email application. Form details remain in the current page’s memory and are not submitted to a form-processing service by this website. You must send the email yourself. If you use the copy button, the prepared text is placed on your device’s clipboard.",
         },
         {
@@ -28,7 +28,11 @@ export default function Privacy() {
         },
         {
           title: "Website delivery and technical data",
-          body: "Loading the website requires the hosting service to process technical request information, such as an IP address, browser details and the pages requested. The current website does not include advertising trackers, a newsletter subscription service or an analytics integration. Hosting access controls may use their own authentication cookies.",
+          body: "Loading the website requires the hosting service to process technical request information, such as an IP address, browser details and the pages requested. You can enable activity measurement in the footer. A browser identifier links page visits, clicks and observed departures for up to 30 days of activity history. Events recorded while signed in include your account identifier. Use the same footer control to turn measurement off.",
+        },
+        {
+          title: "Recruitment accounts and applications",
+          body: "When you register, the site stores your email and a password hash. A session cookie keeps you signed in. Applying records your selected role and any text or links you later submit. Recruitment administrators can review these details, set instructions and stages, and reset account passwords.",
         },
         {
           title: "External services and links",

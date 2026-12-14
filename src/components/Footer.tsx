@@ -1,3 +1,4 @@
+import VisitorActivity from "./VisitorActivity";
 import Link from "next/link";
 import { ArrowUpRight, Asterisk } from "lucide-react";
 const groups = [
@@ -7,6 +8,8 @@ const groups = [
       ["What we do", "/services"],
       ["Industries", "/industries"],
       ["Your next chapter", "/careers"],
+      ["Open roles", "/jobs"],
+      ["Applicant dashboard", "/dashboard"],
       ["Introduce yourself", "/profile"],
     ],
   },
@@ -79,6 +82,7 @@ export default function Footer() {
       <div className="footer-bottom container">
         <p>© {new Date().getFullYear()} Sovern Partners</p>
         <div>
+          <VisitorActivity />
           <Link href="/privacy">Privacy</Link>
           <Link href="/legal">Legal</Link>
           <Link href="/legal/ethics-line">Speak up</Link>

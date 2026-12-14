@@ -1,0 +1,130 @@
+.rec-shell {
+  padding-block: clamp(4rem, 8vw, 8rem);
+  min-height: 70vh;
+}
+.rec-heading,
+.rec-heading > div,
+.rec-tabs {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+.rec-heading {
+  justify-content: space-between;
+  margin: 1rem 0 2.5rem;
+}
+.rec-heading h1 {
+  font-size: clamp(2.75rem, 6vw, 5.8rem);
+  letter-spacing: -0.055em;
+  line-height: 1.05;
+}
+.rec-heading a,
+.rec-card p a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.rec-card {
+  display: block;
+  border: 1px solid #d9d8d5;
+  background: #faf9f5;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  margin: 1rem 0;
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.rec-card h2 {
+  font-size: clamp(1.5rem, 3vw, 2.6rem);
+  line-height: 1.15;
+  margin: 0.6rem 0 1rem;
+}
+.rec-card h3 {
+  font-size: 1.25rem;
+  margin: 1.4rem 0 0.5rem;
+}
+.rec-card p,
+.rec-pre {
+  margin: 0.7rem 0 1rem;
+  max-width: 78ch;
+}
+.rec-pre {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.rec-card form {
+  display: grid;
+  gap: 1rem;
+  margin: 1.4rem 0;
+  max-width: 55rem;
+}
+.rec-card label {
+  display: block;
+  font-weight: 550;
+}
+.rec-card input:not([type="checkbox"]),
+.rec-card textarea,
+.rec-card select {
+  display: block;
+  margin-top: 0.4rem;
+  width: 100%;
+  background: white;
+  border: 1px solid #837e79;
+  border-radius: 0.35rem;
+  padding: 0.7rem;
+  font: inherit;
+  color: inherit;
+}
+.rec-card textarea {
+  resize: vertical;
+}
+.rec-card summary,
+.rec-tabs button {
+  cursor: pointer;
+  font-weight: 600;
+}
+.rec-tabs button {
+  padding: 0.65rem 1rem;
+  border-radius: 2rem;
+  border: 1px solid #aaa;
+}
+.rec-tabs button[aria-pressed="true"] {
+  background: #252328;
+  color: white;
+}
+.rec-job:hover {
+  background: #f0edf7;
+}
+.rec-stages {
+  list-style: decimal;
+  padding-left: 1.4rem;
+}
+.rec-table {
+  overflow-x: auto;
+}
+.rec-table table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.rec-table th,
+.rec-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid #ccc;
+}
+
+.rec-listing {
+  max-width: 77ch;
+  line-height: 1.6;
+}
+.rec-listing h3 {
+  margin-top: 2rem;
+}
+.rec-listing h4 {
+  margin: 1rem 0 0.4rem;
+  font-weight: 650;
+}
+.rec-bullet {
+  padding-left: 1em;
+  text-indent: -1em;
+  margin-block: 0.2rem;
+}

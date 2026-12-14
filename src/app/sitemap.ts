@@ -19,6 +19,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/about/sustainability",
     "/people",
     "/careers",
+    "/jobs",
     "/profile",
     "/contact",
     "/insights",

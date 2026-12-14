@@ -19,6 +19,9 @@ export default function Careers() {
         image="/images/leadership-conversation.jpg"
       />
       <section className="section container">
+        <Link href="/jobs" className="button button-dark">
+          Browse open roles <ArrowUpRight size={18} />
+        </Link>
         <div className="section-heading">
           <h2>
             Where would you
@@ -109,16 +112,15 @@ export default function Careers() {
         </div>
         <div className="content-stack">
           <p>
-            There are no publicly listed vacancies on the site at the moment.
-            Some leadership conversations begin before a role is advertised.
+            Explore published roles and apply through a Sovern Partners
+            headhunter. Sign in to follow your application and see what to
+            submit.
           </p>
-          <p>
-            You can still introduce yourself and share what you would like to
-            explore. We cannot promise a role, but your ambitions are a useful
-            place to start.
-          </p>
-          <Link href="/profile" className="button button-dark">
-            Introduce yourself <ArrowUpRight size={18} />
+          <Link href="/jobs" className="button button-dark">
+            View jobs <ArrowUpRight size={18} />
+          </Link>
+          <Link href="/dashboard" className="text-link">
+            Applicant dashboard
           </Link>
         </div>
       </section>
@@ -132,7 +134,7 @@ export default function Careers() {
           {
             question: "Can I share my CV?",
             answer:
-              "Yes. The introduction form prepares an email. Attach your CV in your email app before sending; there is no upload or account registration on this website.",
+              "Yes. The introduction form prepares an email. Attach your CV in your email app before sending. For a posted role, follow the submission instructions in your applicant dashboard.",
           },
           {
             question:
