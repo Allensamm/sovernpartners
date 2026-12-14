@@ -1,44 +1,84 @@
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import path from "node:path";
+import postgres from "postgres";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import examples from "./examples.json" with { type: "json" };
 import { parseListings } from "./listings.mjs";
 
 let connection;
+let ready;
 export function database() {
-  if (connection) return connection;
-  const dir = process.env.SOVERN_DATA_DIR || path.resolve("data");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(path.join(dir, "recruitment.sqlite"));
-  db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT NOT NULL UNIQUE,password TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,title TEXT NOT NULL,company TEXT NOT NULL,location TEXT NOT NULL,body TEXT NOT NULL,published INTEGER DEFAULT 0,requirements TEXT DEFAULT '',stages TEXT DEFAULT 'Received');
-    CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id),job_id INTEGER REFERENCES jobs(id),created TEXT DEFAULT CURRENT_TIMESTAMP,stage TEXT DEFAULT '',instructions TEXT DEFAULT '',submission TEXT DEFAULT '',UNIQUE(user_id,job_id));
-    CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,visitor TEXT,user_id INTEGER REFERENCES users(id),kind TEXT,path TEXT,target TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
-    CREATE INDEX IF NOT EXISTS activity_time ON activity(created);
-    CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY,count INTEGER,expires INTEGER);
-    CREATE TABLE IF NOT EXISTS migrations(id INTEGER PRIMARY KEY);`);
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    if (
-      db.prepare("INSERT OR IGNORE INTO migrations VALUES(1)").run().changes
-    ) {
-      for (const j of parseListings(examples))
-        db.prepare(
-          "INSERT INTO jobs(title,company,location,body) VALUES(?,?,?,?)",
-        ).run(j.title, j.company, j.location, j.body);
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    db.close();
-    throw error;
+  if (!ready) {
+    const url = process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL;
+    if (!url) throw new Error("Set SUPABASE_DB_URL in the server environment.");
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(
+      new URL(url).hostname,
+    );
+    connection ??= postgres(url, {
+      prepare: false,
+      max: 1,
+      max_pipeline: 1,
+      connect_timeout: 10,
+      idle_timeout: 20,
+      ssl: local ? false : "require",
+    });
+    ready = initialize(connection)
+      .then(() => connection)
+      .catch((error) => {
+        ready = undefined;
+        throw error;
+      });
   }
-  connection = db;
-  return db;
+  return ready;
+}
+async function initialize(sql) {
+  const email = process.env.SOVERN_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.SOVERN_ADMIN_PASSWORD;
+  const bootstrap = Boolean(email && password);
+  // Short path for warm databases, including fresh serverless instances.
+  const [existing] =
+    await sql`select to_regclass('recruitment.migrations') as migrations`;
+  if (existing.migrations) {
+    const rows = await sql`select id from recruitment.migrations`;
+    if (
+      rows.some((r) => r.id === 1) &&
+      (!bootstrap || rows.some((r) => r.id === 2))
+    )
+      return;
+  }
+  await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(728101429)`;
+    await tx`create schema if not exists recruitment`;
+    await tx`revoke all on schema recruitment from public`;
+    await tx`create table if not exists recruitment.migrations(id integer primary key)`;
+    const applied =
+      await tx`insert into recruitment.migrations values(1) on conflict do nothing returning id`;
+    if (applied.length) {
+      await tx`create table recruitment.users(id integer generated always as identity primary key,email text not null unique,password text not null,admin integer not null default 0)`;
+      await tx`create table recruitment.sessions(hash text primary key,user_id integer not null references recruitment.users,expires bigint not null)`;
+      await tx`create table recruitment.jobs(id integer generated always as identity primary key,title text not null,company text not null,location text not null,body text not null,published integer not null default 0,requirements text not null default '',stages text not null default 'Received')`;
+      await tx`create table recruitment.applications(id integer generated always as identity primary key,user_id integer not null references recruitment.users,job_id integer not null references recruitment.jobs,created timestamptz not null default now(),stage text not null default '',instructions text not null default '',submission text not null default '',unique(user_id,job_id))`;
+      await tx`create table recruitment.activity(id integer generated always as identity primary key,visitor text,user_id integer references recruitment.users,kind text,path text,target text,created timestamptz not null default now())`;
+      await tx`create index activity_time on recruitment.activity(created)`;
+      await tx`create table recruitment.attempts(key text primary key,count integer not null,expires bigint not null)`;
+      await tx`insert into recruitment.jobs ${tx(parseListings(examples), "title", "company", "location", "body")}`;
+    }
+    if (bootstrap) {
+      const first =
+        await tx`insert into recruitment.migrations values(2) on conflict do nothing returning id`;
+      if (first.length) {
+        if (
+          !/^\S+@\S+\.\S+$/.test(email) ||
+          password.length < 12 ||
+          password.length > 256
+        )
+          throw Error("Invalid initial administrator configuration.");
+        const hash = await hashPassword(password);
+        await tx`insert into recruitment.users(email,password,admin) values(${email},${hash},1)
+          on conflict(email) do update set password=excluded.password,admin=1`;
+        await tx`delete from recruitment.sessions where user_id=(select id from recruitment.users where email=${email})`;
+      }
+    }
+  });
 }
 const derive = promisify(scrypt);
 export async function hashPassword(password) {

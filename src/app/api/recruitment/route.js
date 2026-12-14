@@ -22,65 +22,60 @@ const cookieOptions = {
   secure: process.env.NODE_ENV === "production",
   path: "/",
 };
-function account(req, db) {
-  return db
-    .prepare(
-      "SELECT u.id,u.email,u.admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?",
-    )
-    .get(digest(req.cookies.get("sp_session")?.value || ""), Date.now());
+async function account(req, sql) {
+  const token = req.cookies.get("sp_session")?.value;
+  if (!token) return null;
+  const [user] =
+    await sql`select u.id,u.email,u.admin from recruitment.sessions s join recruitment.users u on u.id=s.user_id
+    where s.hash=${digest(token)} and s.expires>${Date.now()}`;
+  return user || null;
 }
-const applications = `SELECT a.*,j.title,j.company,j.requirements,j.stages,u.email FROM applications a JOIN jobs j ON j.id=a.job_id JOIN users u ON u.id=a.user_id`;
-export function GET(req) {
-  const db = database(),
-    user = account(req, db) || null;
+const applications = (
+  sql,
+) => sql`select a.*, j.title,j.company,j.requirements,j.stages,u.email from recruitment.applications a
+  join recruitment.jobs j on j.id=a.job_id join recruitment.users u on u.id=a.user_id`;
+async function get(req) {
+  const sql = await database();
+  const user = await account(req, sql);
   const view = req.nextUrl.searchParams.get("view");
   if (view === "admin") {
     if (!user?.admin) return reply({ user });
-    const before =
-      Number(req.nextUrl.searchParams.get("before")) || Number.MAX_SAFE_INTEGER;
+    const before = Math.min(
+      Number(req.nextUrl.searchParams.get("before")) || 2147483647,
+      2147483647,
+    );
     return reply({
       user,
-      jobs: db.prepare("SELECT * FROM jobs ORDER BY id DESC").all(),
-      users: db
-        .prepare("SELECT id,email FROM users WHERE admin=0 ORDER BY email")
-        .all(),
-      applications: db.prepare(applications + " ORDER BY a.id DESC").all(),
-      activity: db
-        .prepare(
-          "SELECT e.*,u.email FROM activity e LEFT JOIN users u ON u.id=e.user_id WHERE e.id<? ORDER BY e.id DESC LIMIT 100",
-        )
-        .all(before),
+      jobs: await sql`select * from recruitment.jobs order by id desc`,
+      users:
+        await sql`select id,email from recruitment.users where admin=0 order by email`,
+      applications: await sql`${applications(sql)} order by a.id desc`,
+      activity:
+        await sql`select e.*,u.email from recruitment.activity e left join recruitment.users u on u.id=e.user_id
+        where e.id<${before} order by e.id desc limit 100`,
     });
   }
   if (view === "dashboard")
     return reply({
       user,
       applications: user
-        ? db
-            .prepare(applications + " WHERE a.user_id=? ORDER BY a.id DESC")
-            .all(user.id)
+        ? await sql`${applications(sql)} where a.user_id=${user.id} order by a.id desc`
         : [],
     });
   return reply({
     user,
-    jobs: db
-      .prepare(
-        "SELECT id,title,company,location,body FROM jobs WHERE published=1 ORDER BY id DESC",
-      )
-      .all(),
+    jobs: await sql`select id,title,company,location,body from recruitment.jobs where published=1 order by id desc`,
   });
 }
-function limit(db, key, max, window) {
+async function limit(sql, key, max, window) {
   const now = Date.now();
-  db.prepare("DELETE FROM attempts WHERE expires<=?").run(now);
-  const row = db
-    .prepare(
-      "INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
-    )
-    .get(key, now + window);
+  await sql`delete from recruitment.attempts where expires<=${now}`;
+  const [row] =
+    await sql`insert into recruitment.attempts as a values(${key},1,${now + window})
+    on conflict(key) do update set count=a.count+1 returning count`;
   return row.count <= max;
 }
-export async function POST(req) {
+async function post(req) {
   const origin = req.headers.get("origin");
   const hostOrigin = req.nextUrl.protocol + "//" + req.headers.get("host");
   if (
@@ -99,8 +94,8 @@ export async function POST(req) {
     return fail("Invalid request.");
   }
   if (!p || typeof p !== "object") return fail("Invalid request.");
-  const db = database(),
-    user = account(req, db);
+  const sql = await database();
+  const user = await account(req, sql);
   const str = (key) => (typeof p[key] === "string" ? p[key].trim() : "");
   const id = Number(p.id) || 0;
   if (p.action === "activity") {
@@ -111,20 +106,10 @@ export async function POST(req) {
       !/^\/[\w/-]{0,180}$/.test(str("path"))
     )
       return fail("Invalid event.");
-    if (!limit(db, "visit:" + visitor, 200, 60000))
+    if (!(await limit(sql, "visit:" + visitor, 200, 60000)))
       return fail("Too many events.", 429);
-    db.prepare(
-      "DELETE FROM activity WHERE created < datetime('now','-30 days')",
-    ).run();
-    db.prepare(
-      "INSERT INTO activity(visitor,user_id,kind,path,target) VALUES(?,?,?,?,?)",
-    ).run(
-      visitor,
-      user?.id || null,
-      p.kind,
-      str("path"),
-      str("target").slice(0, 120),
-    );
+    await sql`delete from recruitment.activity where created < now() - interval '30 days'`;
+    await sql`insert into recruitment.activity(visitor,user_id,kind,path,target) values(${visitor},${user?.id || null},${p.kind},${str("path")},${str("target").slice(0, 120)})`;
     return reply({ ok: true });
   }
   if (p.action === "signin" || p.action === "signup") {
@@ -139,22 +124,20 @@ export async function POST(req) {
     )
       return fail("Enter a valid email and password.");
     if (
-      !limit(db, "auth:" + digest(email), 15, 900000) ||
-      !limit(db, "auth-global", 600, 900000)
+      !(await limit(sql, "auth:" + digest(email), 15, 900000)) ||
+      !(await limit(sql, "auth-global", 600, 900000))
     )
       return fail("Too many attempts. Try again in 15 minutes.", 429);
-    let record = db.prepare("SELECT * FROM users WHERE email=?").get(email);
+    let [record] =
+      await sql`select * from recruitment.users where email=${email}`;
     if (p.action === "signup") {
       if (password.length < 12)
         return fail("Use at least 12 characters for your password.");
       const hash = await hashPassword(password);
-      if (
-        !db
-          .prepare("INSERT OR IGNORE INTO users(email,password) VALUES(?,?)")
-          .run(email, hash).changes
-      )
+      [record] =
+        await sql`insert into recruitment.users(email,password) values(${email},${hash}) on conflict do nothing returning *`;
+      if (!record)
         return fail("Unable to create this account. Try signing in.");
-      record = db.prepare("SELECT * FROM users WHERE email=?").get(email);
     } else if (
       !(await matches(
         password,
@@ -166,49 +149,41 @@ export async function POST(req) {
       return fail("Email or password is incorrect.", 401);
     const token = randomBytes(32).toString("hex"),
       age = 7 * 86400;
-    db.prepare("DELETE FROM sessions WHERE expires<=? OR hash=?").run(
-      Date.now(),
-      digest(req.cookies.get("sp_session")?.value || ""),
-    );
-    if (
-      !db
-        .prepare(
-          "INSERT INTO sessions SELECT ?,id,? FROM users WHERE id=? AND password=?",
-        )
-        .run(digest(token), Date.now() + age * 1000, record.id, record.password)
-        .changes
-    )
-      return fail("Please sign in again.", 401);
+    const issued = await sql.begin(async (tx) => {
+      const [current] =
+        await tx`select id from recruitment.users where id=${record.id} and password=${record.password} for share`;
+      if (!current) return false;
+      await tx`delete from recruitment.sessions where expires<=${Date.now()} or hash=${digest(req.cookies.get("sp_session")?.value || "")}`;
+      await tx`insert into recruitment.sessions values(${digest(token)},${current.id},${Date.now() + age * 1000})`;
+      return true;
+    });
+    if (!issued) return fail("Please sign in again.", 401);
     const res = reply({ ok: true });
     res.cookies.set("sp_session", token, { ...cookieOptions, maxAge: age });
     return res;
   }
   if (!user) return fail("Please sign in.", 401);
   if (p.action === "signout") {
-    db.prepare("DELETE FROM sessions WHERE hash=?").run(
-      digest(req.cookies.get("sp_session").value),
-    );
+    await sql`delete from recruitment.sessions where hash=${digest(req.cookies.get("sp_session").value)}`;
     const res = reply({ ok: true });
     res.cookies.delete("sp_session");
     return res;
   }
   if (p.action === "apply") {
-    if (!db.prepare("SELECT id FROM jobs WHERE published=1 AND id=?").get(id))
-      return fail("This role is no longer open.", 404);
-    db.prepare(
-      "INSERT OR IGNORE INTO applications(user_id,job_id) VALUES(?,?)",
-    ).run(user.id, id);
+    const applied = await sql.begin(async (tx) => {
+      const [job] =
+        await tx`select id from recruitment.jobs where published=1 and id=${id} for share`;
+      if (!job) return false;
+      await tx`insert into recruitment.applications(user_id,job_id) values(${user.id},${id}) on conflict do nothing`;
+      return true;
+    });
+    if (!applied) return fail("This role is no longer open.", 404);
     return reply({ ok: true });
   }
   if (p.action === "submit") {
-    if (
-      !db
-        .prepare(
-          "UPDATE applications SET submission=? WHERE id=? AND user_id=?",
-        )
-        .run(str("submission"), id, user.id).changes
-    )
-      return fail("Application unavailable.", 404);
+    const result =
+      await sql`update recruitment.applications set submission=${str("submission")} where id=${id} and user_id=${user.id}`;
+    if (!result.count) return fail("Application unavailable.", 404);
     return reply({ ok: true });
   }
   if (!user.admin) return fail("Administrator access required.", 403);
@@ -216,39 +191,16 @@ export async function POST(req) {
     const jobs = parseListings(str("text"));
     if (!jobs.length || jobs.some((j) => !j.title || !j.body))
       return fail("Include a title and description for every role.");
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      for (const j of jobs)
-        db.prepare(
-          "INSERT INTO jobs(title,company,location,body) VALUES(?,?,?,?)",
-        ).run(j.title, j.company, j.location, j.body);
-      db.exec("COMMIT");
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
+    await sql`insert into recruitment.jobs ${sql(jobs, "title", "company", "location", "body")}`;
   } else if (p.action === "job") {
     if (!str("title") || !str("body") || !str("stages"))
       return fail("Enter a title, description and at least one stage.");
-    if (
-      !db
-        .prepare(
-          "UPDATE jobs SET title=?,company=?,location=?,body=?,requirements=?,stages=?,published=? WHERE id=?",
-        )
-        .run(
-          str("title"),
-          str("company"),
-          str("location"),
-          str("body"),
-          str("requirements"),
-          str("stages"),
-          p.published === true ? 1 : 0,
-          id,
-        ).changes
-    )
-      return fail("Role unavailable.", 404);
+    const result =
+      await sql`update recruitment.jobs set title=${str("title")},company=${str("company")},location=${str("location")},
+      body=${str("body")},requirements=${str("requirements")},stages=${str("stages")},published=${p.published === true ? 1 : 0} where id=${id}`;
+    if (!result.count) return fail("Role unavailable.", 404);
   } else if (p.action === "review") {
-    const app = db.prepare(applications + " WHERE a.id=?").get(id);
+    const [app] = await sql`${applications(sql)} where a.id=${id}`;
     if (!app) return fail("Application unavailable.", 404);
     if (
       !app.stages
@@ -257,11 +209,7 @@ export async function POST(req) {
         .includes(str("stage"))
     )
       return fail("Select a current stage.");
-    db.prepare("UPDATE applications SET stage=?,instructions=? WHERE id=?").run(
-      str("stage"),
-      str("instructions"),
-      id,
-    );
+    await sql`update recruitment.applications set stage=${str("stage")},instructions=${str("instructions")} where id=${id}`;
   } else if (p.action === "reset") {
     if (
       typeof p.password !== "string" ||
@@ -270,22 +218,27 @@ export async function POST(req) {
     )
       return fail("Use a password of 12–256 characters.");
     const hash = await hashPassword(p.password);
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      if (
-        !db
-          .prepare("UPDATE users SET password=? WHERE id=? AND admin=0")
-          .run(hash, id).changes
-      ) {
-        db.exec("ROLLBACK");
-        return fail("Candidate unavailable.", 404);
-      }
-      db.prepare("DELETE FROM sessions WHERE user_id=?").run(id);
-      db.exec("COMMIT");
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
+    const changed = await sql.begin(async (tx) => {
+      const result =
+        await tx`update recruitment.users set password=${hash} where id=${id} and admin=0`;
+      if (!result.count) return false;
+      await tx`delete from recruitment.sessions where user_id=${id}`;
+      return true;
+    });
+    if (!changed) return fail("Candidate unavailable.", 404);
   } else return fail("Unknown action.");
   return reply({ ok: true });
 }
+
+function handle(handler) {
+  return async (req) => {
+    try {
+      return await handler(req);
+    } catch (error) {
+      console.error("Recruitment service failed", error?.code || error?.name);
+      return fail("The recruitment service is temporarily unavailable.", 503);
+    }
+  };
+}
+export const GET = handle(get);
+export const POST = handle(post);

@@ -22,15 +22,25 @@ All existing public page URLs are retained. The redesigned contact, candidate an
 
 ## Recruitment CMS
 
-Run the full Next.js server with Node 22.13 or later and a persistent local disk. Set SOVERN_DATA_DIR to a private, durable directory outside public/. The default is ./data. Run a single server instance against this database and back up the SQLite database using SQLite backup tooling. Use HTTPS in production. Set NEXT_PUBLIC_SITE_URL to the public origin. The static Sites export contains the interface only and requires the recruitment API on the same origin for live use.
+### Supabase and Vercel setup
 
-Create the first administrator from the server directory. In zsh, enter the password at the hidden prompt (12–256 characters).
+1. In the intended Supabase project, open **Connect → Transaction pooler** and copy the Postgres URI. Insert the database password, URL-encoding special characters. Use a database role that can create and own the private `recruitment` schema.
+2. In the Sovern Partners Vercel project, set the following **Production** environment variables. Use a separate Supabase database for previews or local testing.
+
+   | Variable | Value |
+   | --- | --- |
+   | `SUPABASE_DB_URL` | Supabase transaction pooler URI. The app also accepts the Supabase Vercel integration’s `POSTGRES_URL`. |
+   | `SOVERN_ADMIN_EMAIL` | Your initial CMS administrator’s email. |
+   | `SOVERN_ADMIN_PASSWORD` | Your initial CMS administrator’s password, 12–256 characters. |
+
+3. Redeploy, then open `/admin`. On the first recruitment request, the server creates the schema and two unpublished example listings. When both admin variables are present it provisions the administrator once. Sign in with the email and password you set. After successful sign-in you can remove the two bootstrap variables and redeploy. Keep the database URL configured.
+
+The CMS stores its own password hashes and sessions in Supabase Postgres. Registration continues to use email and password without a verification email. Keep the recruitment schema private and the database URL server-side. Existing SQLite files are left on disk. If an earlier installation contains real applicants, transfer those records before switching it over.
+
+For local development, place the variables in the ignored `.env.local` file. To intentionally create another administrator or reset an administrator password, supply `SOVERN_ADMIN_PASSWORD` in a private shell environment and run:
 
 ```sh
-read -rs 'SOVERN_ADMIN_PASSWORD?Admin password: '
-export SOVERN_ADMIN_PASSWORD
-node scripts/create-admin.mjs admin@your-domain.example
-unset SOVERN_ADMIN_PASSWORD
+node --env-file=.env.local scripts/create-admin.mjs admin@your-domain.example
 ```
 
 Open /admin to sign in. The supplied Symetra and LPL listings start as unpublished drafts. Review the text, requirements and stage names before publishing. Pasting additional roles creates separate drafts. Applicants use /jobs and /dashboard. Submissions support text and document links. Account resets invalidate existing candidate sessions. Share replacement passwords privately after confirming the candidate’s identity. Activity measurement is optional in the footer. Departures are best-effort browser events.
