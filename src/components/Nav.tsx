@@ -15,6 +15,7 @@ const links = [
   ["Our world", "/about"],
   ["Industries", "/industries"],
   ["Your next chapter", "/careers"],
+  ["Open roles", "/career"],
   ["Our thinking", "/insights"],
 ];
 export default function Nav() {
@@ -83,7 +84,7 @@ export default function Nav() {
           </div>
           {links.map(([label, href]) => (
             <Link
-              className={pathname.startsWith(href) ? "active" : ""}
+              className={pathname === href || pathname.startsWith(href + "/") ? "active" : ""}
               aria-current={pathname === href ? "page" : undefined}
               onClick={closeMenus}
               key={href}
