@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import "./recruitment.css";
+import {JobBoard} from "./JobBoard";
 import "./workspace.css";
 import {
   Activity,
@@ -786,13 +787,17 @@ export default function Recruitment({ view }: { view: View }) {
   const [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(""),
     [id, setId] = useState(0),
+    [resultsUrl,setResultsUrl] = useState("/jobs"),
     [applying, setApplying] = useState(false);
   useEffect(() => {
     let active = true;
     request(view)
       .then((d) => {
         if (active) {
-          setId(Number(new URLSearchParams(location.search).get("role")));
+          const params=new URLSearchParams(location.search);
+          setId(Number(params.get("role")));
+          params.delete("role");
+          setResultsUrl(location.pathname+(params.size?"?"+params.toString():""));
           setData(d);
         }
       })
@@ -904,8 +909,8 @@ export default function Recruitment({ view }: { view: View }) {
           )
         ) : id ? (
           <>
-            <a href="/jobs" className="text-link">
-              ← All roles
+            <a href={resultsUrl} className="text-link">
+              ← Back to roles
             </a>
             {chosen ? (
               <article className="rec-card">
@@ -935,18 +940,7 @@ export default function Recruitment({ view }: { view: View }) {
             )}
           </>
         ) : data.jobs?.length ? (
-          data.jobs.map((j) => (
-            <a
-              className="rec-card rec-job"
-              key={j.id}
-              href={"/jobs?role=" + j.id}
-            >
-              <p className="eyebrow">{j.company}</p>
-              <h2>{j.title}</h2>
-              <p>{j.location}</p>
-              <span className="text-link">View role →</span>
-            </a>
-          ))
+          <JobBoard jobs={data.jobs}/>
         ) : (
           <div className="rec-card">
             <h2>No open roles at the moment.</h2>

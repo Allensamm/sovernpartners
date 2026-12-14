@@ -1,0 +1,128 @@
+.job-search {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  max-width: 48rem;
+  border: 1px solid #a5b7bc;
+  border-radius: 12px;
+  background: white;
+  color: #42616a;
+  padding: 0.9rem 1rem;
+}
+.job-search input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  font: inherit;
+  color: #172d3a;
+}
+.job-search:focus-within,
+.job-tile:focus-visible,
+.job-pages a:focus-visible {
+  outline: 3px solid #508786;
+  outline-offset: 3px;
+}
+.job-count {
+  margin: 1.25rem 0 0.85rem;
+  color: #516471;
+  font-size: 0.9rem;
+}
+.job-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.job-tile,
+.job-empty {
+  padding: clamp(1.25rem, 2.4vw, 2rem);
+  border: 1px solid #cdd9da;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 15px #153b4610;
+}
+.job-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 220px;
+  overflow-wrap: anywhere;
+}
+.job-tile:hover {
+  border-color: #42736e;
+  background: #f7fbf9;
+}
+.job-company {
+  font-size: 0.85rem;
+  color: #32665f;
+  font-weight: 600;
+  margin: 0 0 0.6rem;
+}
+.job-tile h2 {
+  font-size: clamp(1.25rem, 2vw, 1.7rem);
+  letter-spacing: -0.035em;
+  line-height: 1.18;
+}
+.job-location,
+.job-open {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+}
+.job-location {
+  color: #516471;
+  margin: 0.8rem 0;
+}
+.job-location svg {
+  flex: none;
+}
+.job-open {
+  margin-top: auto;
+  padding-top: 1.6rem;
+  color: #1e5954;
+  font-weight: 600;
+}
+.job-pages,
+.job-pages > span {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.job-pages {
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 2rem 0;
+}
+.job-pages a,
+.job-empty button {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid #c1d0d0;
+  background: white;
+  border-radius: 8px;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0.4rem 0.75rem;
+}
+.job-pages [aria-current="page"] {
+  background: #1f5550;
+  color: white;
+  border-color: #1f5550;
+}
+.job-empty button {
+  margin-top: 0.8rem;
+  cursor: pointer;
+}
+@media (max-width: 950px) {
+  .job-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .job-grid {
+    grid-template-columns: 1fr;
+  }
+  .job-tile {
+    min-height: 170px;
+  }
+}
