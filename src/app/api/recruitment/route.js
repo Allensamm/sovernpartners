@@ -32,12 +32,32 @@ async function account(req, sql) {
 }
 const applications = (
   sql,
-) => sql`select a.*, j.title,j.company,j.requirements,j.stages,u.email from recruitment.applications a
-  join recruitment.jobs j on j.id=a.job_id join recruitment.users u on u.id=a.user_id`;
+) => sql`select a.*, j.title,j.company,j.requirements,j.stages,u.email, cv.filename as cv_name from recruitment.applications a
+  join recruitment.jobs j on j.id=a.job_id join recruitment.users u on u.id=a.user_id left join recruitment.application_cvs cv on cv.application_id=a.id`;
 async function get(req) {
   const sql = await database();
   const user = await account(req, sql);
   const view = req.nextUrl.searchParams.get("view");
+  if (view === "cv") {
+    if (!user) return fail("Please sign in.", 401);
+    const id = applicationId(req);
+    if (!id) return fail("CV unavailable.", 404);
+    const [cv] =
+      await sql`select cv.filename,cv.content from recruitment.application_cvs cv
+      join recruitment.applications a on a.id=cv.application_id
+      where a.id=${id} and (a.user_id=${user.id} or ${Boolean(user.admin)})`;
+    if (!cv) return fail("CV unavailable.", 404);
+    return new Response(new Uint8Array(cv.content), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition":
+          "attachment; filename*=UTF-8''" +
+          encodeURIComponent(cv.filename).replace(/'/g, "%27"),
+      },
+    });
+  }
   if (view === "admin") {
     if (!user?.admin) return reply({ user });
     const before = Math.min(
@@ -75,6 +95,54 @@ async function limit(sql, key, max, window) {
     on conflict(key) do update set count=a.count+1 returning count`;
   return row.count <= max;
 }
+function applicationId(req) {
+  const id = Number(req.nextUrl.searchParams.get("id"));
+  return Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
+async function submitCV(req) {
+  const sql = await database();
+  const user = await account(req, sql);
+  if (!user) return fail("Please sign in.", 401);
+  const id = applicationId(req);
+  if (!id) return fail("Application unavailable.", 404);
+  const maxBytes = 4 * 1024 * 1024;
+  if (Number(req.headers.get("content-length")) > maxBytes + 255000)
+    return fail("Use a PDF of 4 MB or less.", 413);
+  let form;
+  try {
+    form = await req.formData();
+  } catch {
+    return fail("Please select a PDF and try again.");
+  }
+  const file = form.get("cv"),
+    submission = form.get("submission");
+  if (
+    !(file instanceof File) ||
+    !file.size ||
+    !file.name.toLowerCase().endsWith(".pdf")
+  )
+    return fail("Select a PDF file.");
+  if (file.size > maxBytes) return fail("Use a PDF of 4 MB or less.", 413);
+  if (typeof submission !== "string" || submission.length > 250000)
+    return fail("Please submit a shorter response.");
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-")
+    return fail("Select a valid PDF file.");
+  const name = file.name
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[^\p{L}\p{N} ._()-]/gu, "_")
+    .slice(0, 180);
+  const saved = await sql.begin(async (tx) => {
+    const owned =
+      await tx`update recruitment.applications set submission=${submission.trim()} where id=${id} and user_id=${user.id}`;
+    if (!owned.count) return false;
+    await tx`insert into recruitment.application_cvs(application_id,filename,content) values(${id},${name},${bytes})
+      on conflict(application_id) do update set filename=excluded.filename,content=excluded.content`;
+    return true;
+  });
+  return saved ? reply({ ok: true }) : fail("Application unavailable.", 404);
+}
 async function post(req) {
   const origin = req.headers.get("origin");
   const hostOrigin = req.nextUrl.protocol + "//" + req.headers.get("host");
@@ -83,6 +151,8 @@ async function post(req) {
     (origin !== hostOrigin && origin !== process.env.NEXT_PUBLIC_SITE_URL)
   )
     return fail("Please reload the page and try again.", 403);
+  if (req.headers.get("content-type")?.startsWith("multipart/form-data"))
+    return submitCV(req);
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return fail("Expected JSON.");
   const raw = await req.text();

@@ -40,7 +40,7 @@ async function initialize(sql) {
   if (existing.migrations) {
     const rows = await sql`select id from recruitment.migrations`;
     if (
-      rows.some((r) => r.id === 1) &&
+      rows.some((r) => r.id === 3) &&
       (!bootstrap || rows.some((r) => r.id === 2))
     )
       return;
@@ -61,6 +61,15 @@ async function initialize(sql) {
       await tx`create index activity_time on recruitment.activity(created)`;
       await tx`create table recruitment.attempts(key text primary key,count integer not null,expires bigint not null)`;
       await tx`insert into recruitment.jobs ${tx(parseListings(examples), "title", "company", "location", "body")}`;
+    }
+    const cvMigration =
+      await tx`insert into recruitment.migrations values(3) on conflict do nothing returning id`;
+    if (cvMigration.length) {
+      await tx`create table recruitment.application_cvs (
+        application_id integer primary key references recruitment.applications on delete cascade,
+        filename text not null,
+        content bytea not null check (octet_length(content) between 1 and 4194304)
+      )`;
     }
     if (bootstrap) {
       const first =

@@ -15,7 +15,7 @@ export default function Security() {
       sections={[
         {
           title: "The current website",
-          body: "The site provides public information and forms that prepare an email in your own email app. For posted roles, candidates can create a password-protected account, apply and share responses or document links through their dashboard.",
+          body: "The site provides public information and forms that prepare an email in your own email app. For posted roles, candidates can create a password-protected account, apply and share a CV, responses or document links through their dashboard.",
         },
         {
           title: "Sending sensitive information",

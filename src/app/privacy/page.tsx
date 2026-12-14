@@ -32,7 +32,7 @@ export default function Privacy() {
         },
         {
           title: "Recruitment accounts and applications",
-          body: "When you register, the site stores your email and a password hash. A session cookie keeps you signed in. Applying records your selected role and any text or links you later submit. Recruitment administrators can review these details, set instructions and stages, and reset account passwords.",
+          body: "When you register, the site stores your email and a password hash. A session cookie keeps you signed in. Applying records your selected role and any text, links or CV you later submit. Recruitment administrators can review these details, set instructions and stages, and reset account passwords.",
         },
         {
           title: "External services and links",

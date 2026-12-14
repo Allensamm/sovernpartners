@@ -24,6 +24,7 @@ type Application = {
   stages: string;
   requirements: string;
   instructions: string;
+  cv_name: string | null;
   submission: string;
   created: string;
 };
@@ -45,14 +46,25 @@ type Data = {
 };
 type View = "jobs" | "admin" | "dashboard";
 type Payload = Record<string, unknown>;
-async function request(view: string, payload?: Payload, before?: number) {
+async function request(
+  view: string,
+  payload?: Payload | FormData,
+  before?: number,
+  applicationId?: number,
+) {
   const response = await fetch(
-    "/api/recruitment?view=" + view + (before ? "&before=" + before : ""),
+    "/api/recruitment?view=" +
+      view +
+      (before ? "&before=" + before : "") +
+      (applicationId ? "&id=" + applicationId : ""),
     payload
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          headers:
+            payload instanceof FormData
+              ? undefined
+              : { "Content-Type": "application/json" },
+          body: payload instanceof FormData ? payload : JSON.stringify(payload),
         }
       : { cache: "no-store" },
   );
@@ -108,7 +120,7 @@ function Form({
 }: {
   children?: ReactNode;
   button: string;
-  save: (p: Record<string, string>) => Promise<void>;
+  save: (p: Record<string, string>, form: FormData) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
@@ -119,11 +131,16 @@ function Form({
         if (busy) return;
         setBusy(true);
         setMessage("");
-        const values = Object.fromEntries(
-          new FormData(e.currentTarget),
-        ) as Record<string, string>;
+        const element = e.currentTarget;
+        const form = new FormData(element);
+        const values: Record<string, string> = {};
+        for (const [name, value] of form)
+          if (typeof value === "string") values[name] = value;
         try {
-          await save(values);
+          await save(values, form);
+          const fileInput =
+            element.querySelector<HTMLInputElement>('input[type="file"]');
+          if (fileInput) fileInput.value = "";
           setMessage("Saved.");
         } catch (error) {
           setMessage(
@@ -284,8 +301,9 @@ function Admin({
               <p>Applied {a.created} UTC</p>
               <h3>Candidate submission</h3>
               <p className="rec-pre">
-                {a.submission || "Awaiting submission."}
+                {a.submission || (!a.cv_name && "Awaiting submission.")}
               </p>
+              <CVLink application={a} />
               <Form
                 button="Update application"
                 save={(v) => mutate({ ...v, id: a.id, action: "review" })}
@@ -371,7 +389,24 @@ function Admin({
     </>
   );
 }
-function Dashboard({ data, mutate }: { data: Data; mutate: Mutate }) {
+function CVLink({ application }: { application: Application }) {
+  return application.cv_name ? (
+    <p>
+      <a href={"/api/recruitment?view=cv&id=" + application.id}>
+        Download CV · {application.cv_name}
+      </a>
+    </p>
+  ) : null;
+}
+function Dashboard({
+  data,
+  mutate,
+  refresh,
+}: {
+  data: Data;
+  mutate: Mutate;
+  refresh: () => Promise<void>;
+}) {
   if (!data.applications?.length)
     return (
       <div className="rec-card">
@@ -404,14 +439,28 @@ function Dashboard({ data, mutate }: { data: Data; mutate: Mutate }) {
             <p>Current stage: {a.stage}</p>
           )}
           <h3>What to submit</h3>
-          <p className="rec-pre">
-            {a.requirements || "No materials requested yet."}
-          </p>
+          {a.requirements && <p className="rec-pre">{a.requirements}</p>}
+          {!a.requirements && !a.instructions && (
+            <p>No materials requested yet.</p>
+          )}
           {a.instructions && <p className="rec-pre">{a.instructions}</p>}
+          <CVLink application={a} />
           <Form
             button="Save submission"
-            save={(v) => mutate({ ...v, action: "submit", id: a.id })}
+            save={async (v, form) => {
+              const cv = form.get("cv");
+              if (cv instanceof File && cv.name) {
+                if (cv.size > 4 * 1024 * 1024)
+                  throw Error("Use a PDF of 4 MB or less.");
+                await request("dashboard", form, undefined, a.id);
+                await refresh();
+              } else await mutate({ ...v, action: "submit", id: a.id });
+            }}
           >
+            <label>
+              {a.cv_name ? "Replace CV" : "Upload CV"} (PDF, up to 4 MB)
+              <input name="cv" type="file" accept="application/pdf,.pdf" />
+            </label>
             <Field
               label="Your response or document links"
               name="submission"
@@ -533,7 +582,11 @@ export default function Recruitment({ view }: { view: View }) {
         )
       ) : view === "dashboard" ? (
         data.user ? (
-          <Dashboard data={data} mutate={mutate} />
+          <Dashboard
+            data={data}
+            mutate={mutate}
+            refresh={async () => setData(await request(view))}
+          />
         ) : (
           <Auth admin={false} submit={mutate} />
         )
